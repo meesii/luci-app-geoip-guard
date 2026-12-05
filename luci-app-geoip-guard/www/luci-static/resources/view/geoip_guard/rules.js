@@ -539,7 +539,7 @@ return view.extend({
 			if (mval === 'block_all') return '全部外部拦截（仅临时放行）';
 			var list = uci.get('geoip_guard', section_id, 'regions') || [];
 			if (!Array.isArray(list)) list = [list];
-			if (list.length === 0) return '（未选择）';
+			if (list.length === 0) return (mval === 'blacklist') ? '（未选择 · 仅记录请求）' : '（未选择）';
 			var suffix = (mval === 'whitelist' && uci.get('geoip_guard', section_id, 'residential_only') === '1') ? ' · 仅民用运营商' : '';
 			if (list.length <= 2) return list.join('、') + suffix;
 			return list.slice(0, 2).join('、') + ' 等 ' + list.length + ' 项' + suffix;

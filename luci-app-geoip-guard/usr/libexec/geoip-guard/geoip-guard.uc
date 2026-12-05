@@ -548,7 +548,15 @@ function cmd_apply() {
 			push(rule_ranges6, []);
 			continue;
 		}
-		if (length(r.regions) == 0) continue;
+		if (length(r.regions) == 0) {
+			// Empty blacklist with log_allow enabled acts as an observe/log-only rule (logs all matching requests without blocking)
+			if (r.mode == 'blacklist' && r.log_allow) {
+				push(active_rules, r);
+				push(rule_ranges4, []);
+				push(rule_ranges6, []);
+			}
+			continue;
+		}
 		let rids = resolve_rule_rids(r.regions, meta);
 		if (length(keys(rids)) == 0) continue;
 		let idx = length(active_rules);
@@ -652,7 +660,7 @@ function cmd_apply() {
 		let r = active_rules[idx];
 		let safe_id = replace(r.id, /[^a-zA-Z0-9_]/g, '_');
 		push(lines, sprintf('\tcounter cnt_%s {}', safe_id));
-		if (r.mode == 'block_all') continue;
+		if (r.mode == 'block_all' || (r.mode == 'blacklist' && length(r.regions) == 0)) continue;
 
 		// IPv4 set
 		push(lines, sprintf('\tset set_%s {', safe_id));
@@ -703,7 +711,8 @@ function cmd_apply() {
 		fs.unlink(probe);
 		return r.code == 0;
 	}
-	let has_ct = nft_supports('ct state established,related return');
+	let has_ct = nft_supports('ct state established,related,invalid return');
+	let has_tcp_syn_only = nft_supports('meta l4proto tcp tcp flags & (fin|syn|rst|ack) != syn return');
 	let has_limit_log = nft_supports('limit rate 10/minute log prefix "[GeoIP-Guard] " drop');
 	let has_log = has_limit_log || nft_supports('log prefix "[GeoIP-Guard] " drop');
 	let has_reject = nft_supports('reject');
@@ -722,12 +731,16 @@ function cmd_apply() {
 	function emit_chain(chain_name, hook_name) {
 		push(lines, sprintf('\tchain %s {', chain_name));
 		push(lines, sprintf('\t\ttype filter hook %s priority -5; policy accept;', hook_name));
-		if (has_ct) push(lines, '\t\tct state established,related return');
+		if (has_ct) push(lines, '\t\tct state established,related,invalid return');
+		if (has_tcp_syn_only) push(lines, '\t\tmeta l4proto tcp tcp flags & (fin|syn|rst|ack) != syn return');
 		push(lines, '\t\tip saddr @private_v4 return');
 		push(lines, '\t\tip6 saddr @private_v6 return');
 		if (has_limit_log) {
 			push(lines, '\t\tip saddr @temp_allow limit rate 10/minute log prefix "[GeoIP-Allow:temp] " return');
 			push(lines, '\t\tip6 saddr @temp_allow_v6 limit rate 10/minute log prefix "[GeoIP-Allow:temp] " return');
+		} else if (has_log) {
+			push(lines, '\t\tip saddr @temp_allow log prefix "[GeoIP-Allow:temp] " return');
+			push(lines, '\t\tip6 saddr @temp_allow_v6 log prefix "[GeoIP-Allow:temp] " return');
 		}
 		push(lines, '\t\tip saddr @temp_allow return');
 		push(lines, '\t\tip6 saddr @temp_allow_v6 return');
@@ -757,6 +770,8 @@ function cmd_apply() {
 				else if (has_log) allow_log_expr = sprintf('log prefix "[GeoIP-Allow:%s] "', safe_id);
 			}
 
+			let is_empty_blacklist = (r.mode == 'blacklist' && length(r.regions) == 0);
+
 			// 1. IPv4 rule
 			let ip4_spec = parse_ip_specs(r.target_ips);
 			let daddr4 = '';
@@ -764,21 +779,32 @@ function cmd_apply() {
 				daddr4 = (length(ip4_spec.nft_items) == 1) ? ('ip daddr ' + ip4_spec.nft_items[0]) : ('ip daddr { ' + join(', ', ip4_spec.nft_items) + ' }');
 			}
 
-			let exprs4 = [];
-			if (r.mode == 'whitelist') push(exprs4, sprintf('ip saddr != @set_%s', safe_id));
-			else if (r.mode == 'blacklist') push(exprs4, sprintf('ip saddr @set_%s', safe_id));
-			else push(exprs4, 'meta nfproto ipv4');
-			if (daddr4) push(exprs4, daddr4);
-			push(exprs4, pp);
-			if (log_expr) push(exprs4, log_expr);
-			push(exprs4, sprintf('counter name cnt_%s %s', safe_id, act));
-			push(lines, '\t\t' + join(' ', exprs4));
+			if (!is_empty_blacklist) {
+				let match4 = [];
+				if (r.mode == 'whitelist') push(match4, sprintf('ip saddr != @set_%s', safe_id));
+				else if (r.mode == 'blacklist') push(match4, sprintf('ip saddr @set_%s', safe_id));
+				else if (!daddr4) push(match4, 'meta nfproto ipv4');
+				if (daddr4) push(match4, daddr4);
+				push(match4, pp);
+				let match4_str = join(' ', match4);
+
+				// Separate rate-limited log rule so limit never skips the actual drop/reject
+				if (log_expr) {
+					push(lines, '\t\t' + match4_str + ' ' + log_expr);
+				}
+				push(lines, '\t\t' + match4_str + sprintf(' counter name cnt_%s %s', safe_id, act));
+			}
 
 			// Optional allow logging for IPv4 packets that passed this rule
 			if (allow_log_expr) {
 				let a4 = [];
-				if (r.mode == 'whitelist') push(a4, sprintf('ip saddr @set_%s', safe_id));
-				else push(a4, sprintf('ip saddr != @set_%s', safe_id));
+				if (is_empty_blacklist) {
+					if (!daddr4) push(a4, 'meta nfproto ipv4');
+				} else if (r.mode == 'whitelist') {
+					push(a4, sprintf('ip saddr @set_%s', safe_id));
+				} else {
+					push(a4, sprintf('ip saddr != @set_%s', safe_id));
+				}
 				if (daddr4) push(a4, daddr4);
 				push(a4, pp);
 				push(a4, allow_log_expr);
@@ -793,20 +819,30 @@ function cmd_apply() {
 					daddr6 = (length(ip6_spec.nft_items) == 1) ? ('ip6 daddr ' + ip6_spec.nft_items[0]) : ('ip6 daddr { ' + join(', ', ip6_spec.nft_items) + ' }');
 				}
 
-				let exprs6 = [];
-				if (r.mode == 'whitelist') push(exprs6, sprintf('ip6 saddr != @set6_%s', safe_id));
-				else if (r.mode == 'blacklist') push(exprs6, sprintf('ip6 saddr @set6_%s', safe_id));
-				else push(exprs6, 'meta nfproto ipv6');
-				if (daddr6) push(exprs6, daddr6);
-				push(exprs6, pp);
-				if (log_expr) push(exprs6, log_expr);
-				push(exprs6, sprintf('counter name cnt_%s %s', safe_id, act));
-				push(lines, '\t\t' + join(' ', exprs6));
+				if (!is_empty_blacklist) {
+					let match6 = [];
+					if (r.mode == 'whitelist') push(match6, sprintf('ip6 saddr != @set6_%s', safe_id));
+					else if (r.mode == 'blacklist') push(match6, sprintf('ip6 saddr @set6_%s', safe_id));
+					else if (!daddr6) push(match6, 'meta nfproto ipv6');
+					if (daddr6) push(match6, daddr6);
+					push(match6, pp);
+					let match6_str = join(' ', match6);
+
+					if (log_expr) {
+						push(lines, '\t\t' + match6_str + ' ' + log_expr);
+					}
+					push(lines, '\t\t' + match6_str + sprintf(' counter name cnt_%s %s', safe_id, act));
+				}
 
 				if (allow_log_expr) {
 					let a6 = [];
-					if (r.mode == 'whitelist') push(a6, sprintf('ip6 saddr @set6_%s', safe_id));
-					else push(a6, sprintf('ip6 saddr != @set6_%s', safe_id));
+					if (is_empty_blacklist) {
+						if (!daddr6) push(a6, 'meta nfproto ipv6');
+					} else if (r.mode == 'whitelist') {
+						push(a6, sprintf('ip6 saddr @set6_%s', safe_id));
+					} else {
+						push(a6, sprintf('ip6 saddr != @set6_%s', safe_id));
+					}
 					if (daddr6) push(a6, daddr6);
 					push(a6, pp);
 					push(a6, allow_log_expr);
@@ -1069,7 +1105,7 @@ function cmd_nft_dump() {
 }
 
 function cmd_logs() {
-	let res = run_cmd('logread -e "GeoIP-Guard" | tail -n 80');
+	let res = run_cmd('logread -e "GeoIP-" | tail -n 80');
 	return { ok: true, logs: res.out || '' };
 }
 

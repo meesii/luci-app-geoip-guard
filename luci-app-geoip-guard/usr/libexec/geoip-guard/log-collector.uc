@@ -174,7 +174,9 @@ function append_record(ts, verdict, rule_id, src_ip, dst_ip, proto, dport) {
 
 	let day = today_str(ts);
 	let path = LOG_DIR + '/' + day + '.tsv';
-	if (day_line_counts[day] == null) {
+	if (!fs.stat(path)) {
+		day_line_counts[day] = 0;
+	} else if (day_line_counts[day] == null) {
 		let existing = fs.readfile(path);
 		day_line_counts[day] = existing ? length(split(existing, '\n')) : 0;
 	}
