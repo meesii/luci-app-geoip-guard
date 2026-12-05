@@ -1,0 +1,100 @@
+#!/usr/bin/ucode
+'use strict';
+
+import * as fs from 'fs';
+
+const ENGINE = '/usr/libexec/geoip-guard/geoip-guard.uc';
+
+function shell_quote(s) {
+	return "'" + replace('' + s, "'", "'\\''") + "'";
+}
+
+function call_engine(args) {
+	let parts = ['/usr/bin/ucode', ENGINE];
+	for (let a in args) push(parts, shell_quote(a));
+	let p = fs.popen(join(' ', parts) + ' 2>&1', 'r');
+	if (!p) return { ok: false, error: '执行引擎失败' };
+	let out = p.read('all') || '';
+	p.close();
+	try {
+		return json(out);
+	} catch (e) {
+		return { ok: false, error: '引擎输出解析失败: ' + substr(out, 0, 200) };
+	}
+}
+
+if (ARGV[0] == 'list') {
+	print(sprintf('%J\n', {
+		status: {},
+		regions: {},
+		apply: {},
+		lookup: { ip: 'str' },
+		test: { ip: 'str', dst_ip: 'str', port: 'str', proto: 'str' },
+		temp_list: {},
+		temp_add: { ip: 'str', ttl: 3600, remark: 'str' },
+		temp_del: { ip: 'str' },
+		update_db: { url: 'str', url_v6: 'str' },
+		update_status: {},
+		nft_dump: {},
+		logs: {},
+		records: { rule_id: 'str', query: 'str', days: 30, limit: 100, verdict: 'str' },
+		clear_records: {},
+		set_portal_auth: { user: 'str', pass: 'str' }
+	}));
+	exit(0);
+}
+
+if (ARGV[0] == 'call') {
+	let method = ARGV[1];
+	let raw = fs.stdin.read('all') || '{}';
+	let params = {};
+	try { params = json(raw) || {}; } catch (e) {}
+
+	let res;
+	if (method == 'status') {
+		res = call_engine(['status']);
+	} else if (method == 'regions') {
+		res = call_engine(['regions']);
+	} else if (method == 'apply') {
+		let p = fs.popen('/etc/init.d/geoip_guard restart 2>&1', 'r');
+		let out = p ? p.read('all') : '';
+		if (p) p.close();
+		res = call_engine(['status']);
+		res.restart_output = out;
+	} else if (method == 'lookup') {
+		res = call_engine(['lookup', params.ip || '']);
+	} else if (method == 'test') {
+		res = call_engine(['test', params.ip || '', params.dst_ip || '', params.port || '', params.proto || 'tcp']);
+	} else if (method == 'temp_list') {
+		res = call_engine(['temp-list']);
+	} else if (method == 'temp_add') {
+		res = call_engine(['temp-add', params.ip || '', '' + (params.ttl || 3600), params.remark || 'LuCI 后台添加']);
+	} else if (method == 'temp_del') {
+		res = call_engine(['temp-del', params.ip || '']);
+	} else if (method == 'update_db') {
+		fs.mkdir('/tmp/geoip-guard', 0o700);
+		fs.writefile('/tmp/geoip-guard/update_status.json', sprintf('%J', {
+			ok: true, state: 'running', stage: '已启动后台更新任务...', started_at: time()
+		}));
+		let bg = sprintf('/usr/bin/ucode %s update-db %s %s </dev/null >/dev/null 2>&1 &',
+			shell_quote(ENGINE), shell_quote(params.url || ''), shell_quote(params.url_v6 || ''));
+		system(bg);
+		res = { ok: true, started: true, state: 'running' };
+	} else if (method == 'update_status') {
+		res = call_engine(['update-status']);
+	} else if (method == 'nft_dump') {
+		res = call_engine(['nft-dump']);
+	} else if (method == 'logs') {
+		res = call_engine(['logs']);
+	} else if (method == 'records') {
+		res = call_engine(['records', params.rule_id || '', params.query || '', '' + (params.days || 30), '' + (params.limit || 100), params.verdict || '']);
+	} else if (method == 'clear_records') {
+		res = call_engine(['clear-records']);
+	} else if (method == 'set_portal_auth') {
+		res = call_engine(['set-auth', params.user || '', params.pass || '']);
+	} else {
+		res = { ok: false, error: 'Unknown method: ' + method };
+	}
+	print(sprintf('%J\n', res));
+	exit(0);
+}

@@ -1,0 +1,346 @@
+name: Build and Release
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Build version (e.g. 1.3.0 or 1.3.1; empty uses VERSION file)"
+        required: false
+        default: ""
+        type: string
+      refresh_db:
+        description: "Download & compile latest upstream ip2region v4+v6 .xdb before packaging"
+        required: false
+        default: false
+        type: boolean
+      create_release:
+        description: "Create or update a GitHub Release for this build (tag v<version>)"
+        required: false
+        default: false
+        type: boolean
+      prerelease:
+        description: "Mark GitHub Release as pre-release"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    name: Build OpenWrt Packages (.apk / .ipk / .tar.gz)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate scripts, syntax, and offline database
+        run: |
+          set -euo pipefail
+
+          echo "==> Checking Python scripts..."
+          python3 -m py_compile scripts/build_apk.py scripts/build_ipk.py scripts/build_db.py scripts/pack.py
+
+          echo "==> Checking shell scripts..."
+          sh -n luci-app-geoip-guard/etc/init.d/geoip_guard
+          sh -n luci-app-geoip-guard/www/geoip-portal/cgi-bin/api
+          sh -n scripts/install.sh
+          sh -n scripts/uninstall.sh
+
+          echo "==> Checking LuCI JavaScript views..."
+          node --check luci-app-geoip-guard/www/luci-static/resources/view/geoip_guard/rules.js
+          node --check luci-app-geoip-guard/www/luci-static/resources/view/geoip_guard/tools.js
+
+          echo "==> Checking JSON manifests and offline GeoIP database integrity..."
+          python3 - <<'PY'
+          import json, os
+
+          for path in (
+              "luci-app-geoip-guard/usr/share/luci/menu.d/luci-app-geoip-guard.json",
+              "luci-app-geoip-guard/usr/share/rpcd/acl.d/luci-app-geoip-guard.json",
+              "luci-app-geoip-guard/usr/share/geoip-guard/regions.json",
+          ):
+              with open(path, "r", encoding="utf-8") as f:
+                  data = json.load(f)
+              print(f"OK JSON: {path}")
+
+          meta = json.load(open("luci-app-geoip-guard/usr/share/geoip-guard/regions.json", encoding="utf-8"))
+          v4_size = os.path.getsize("luci-app-geoip-guard/usr/share/geoip-guard/cn_ip.dat")
+          v6_size = os.path.getsize("luci-app-geoip-guard/usr/share/geoip-guard/cn_ip6.dat")
+          assert v4_size == meta["count"] * meta["record_len"], f"cn_ip.dat mismatch: {v4_size}"
+          assert v6_size == meta["count_v6"] * meta["record_len_v6"], f"cn_ip6.dat mismatch: {v6_size}"
+          print(
+              f"OK GeoIP DB: version={meta['version']} provinces={meta['province_count']} "
+              f"cities={meta['city_count']} v4={meta['count']} v6={meta['count_v6']}"
+          )
+          PY
+
+      - name: Refresh offline ip2region database (optional)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.refresh_db }}
+        run: python3 scripts/build_db.py --download
+
+      - name: Resolve version and release metadata
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_CREATE_RELEASE: ${{ inputs.create_release }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+
+          event = os.environ["GITHUB_EVENT_NAME"]
+          ref = os.environ["GITHUB_REF"]
+          ref_name = os.environ["GITHUB_REF_NAME"]
+
+          if ref.startswith("refs/tags/"):
+              raw_ver = ref_name.lstrip("vV")
+              tag_name = ref_name
+              should_release = "true"
+          else:
+              raw_ver = os.environ.get("INPUT_VERSION", "").strip().lstrip("vV")
+              if not raw_ver:
+                  with open("VERSION", "r", encoding="utf-8") as f:
+                      raw_ver = f.read().strip().lstrip("vV")
+              tag_name = f"v{raw_ver}"
+              should_release = "true" if (event == "workflow_dispatch" and os.environ.get("INPUT_CREATE_RELEASE") == "true") else "false"
+
+          # Normalize per package format
+          if re.search(r"-r\d+$", raw_ver):
+              apk_ver = raw_ver
+              ipk_ver = re.sub(r"-r(\d+)$", r"-\1", raw_ver)
+          elif re.search(r"-\d+$", raw_ver):
+              apk_ver = re.sub(r"-(\d+)$", r"-r\1", raw_ver)
+              ipk_ver = raw_ver
+          else:
+              apk_ver = f"{raw_ver}-r1"
+              ipk_ver = f"{raw_ver}-1"
+          tar_ver = raw_ver
+
+          is_prerelease = (
+              os.environ.get("INPUT_PRERELEASE") == "true"
+              or bool(re.search(r"(alpha|beta|rc|pre)", tag_name, re.IGNORECASE))
+          )
+
+          meta = json.load(open("luci-app-geoip-guard/usr/share/geoip-guard/regions.json", encoding="utf-8"))
+
+          outputs = {
+              "tag": tag_name,
+              "apk_ver": apk_ver,
+              "ipk_ver": ipk_ver,
+              "tar_ver": tar_ver,
+              "apk_file": f"luci-app-geoip-guard-{apk_ver}.apk",
+              "ipk_file": f"luci-app-geoip-guard_{ipk_ver}_all.ipk",
+              "tar_file": f"luci-app-geoip-guard-{tar_ver}.tar.gz",
+              "should_release": should_release,
+              "prerelease": "true" if is_prerelease else "false",
+              "db_version": meta["version"],
+              "db_provinces": str(meta["province_count"]),
+              "db_cities": str(meta["city_count"]),
+              "db_v4": str(meta["count"]),
+              "db_v6": str(meta["count_v6"]),
+          }
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              for k, v in outputs.items():
+                  out.write(f"{k}={v}\n")
+                  print(f"{k}={v}")
+          PY
+
+      - name: Build .apk, .ipk, and .tar.gz packages
+        run: |
+          set -euo pipefail
+          rm -rf release-dist
+          mkdir -p release-dist
+          export SOURCE_DATE_EPOCH="$(git log -1 --pretty=%ct 2>/dev/null || date +%s)"
+
+          echo "==> Building OpenWrt 25.12+ .apk (ADBv3)..."
+          python3 scripts/build_apk.py --version "${{ steps.meta.outputs.apk_ver }}" --output-dir release-dist
+
+          echo "==> Building OpenWrt 23.05/24.10 .ipk (opkg)..."
+          python3 scripts/build_ipk.py --version "${{ steps.meta.outputs.ipk_ver }}" --output-dir release-dist
+
+          echo "==> Building universal .tar.gz and helper scripts..."
+          python3 scripts/pack.py --version "${{ steps.meta.outputs.tar_ver }}" --output-dir release-dist
+
+          echo "==> Generating SHA256SUMS.txt..."
+          (
+            cd release-dist
+            sha256sum \
+              "${{ steps.meta.outputs.apk_file }}" \
+              "${{ steps.meta.outputs.ipk_file }}" \
+              "${{ steps.meta.outputs.tar_file }}" \
+              install.sh \
+              uninstall.sh > SHA256SUMS.txt
+          )
+          cat release-dist/SHA256SUMS.txt
+
+      - name: Verify built packages
+        run: |
+          set -euo pipefail
+
+          echo "==> Inspecting .apk (ADBv3 metadata)..."
+          docker run --rm -v "$PWD/release-dist:/dist:ro" alpine:edge \
+            apk adbdump "/dist/${{ steps.meta.outputs.apk_file }}" > /tmp/apk-adbdump.txt
+          head -n 45 /tmp/apk-adbdump.txt
+          rm -f /tmp/apk-adbdump.txt
+
+          echo "==> Inspecting .ipk structure & control metadata..."
+          tar -tzf "release-dist/${{ steps.meta.outputs.ipk_file }}"
+          tar -xzOf "release-dist/${{ steps.meta.outputs.ipk_file }}" ./control.tar.gz | tar -xzOf - ./control
+
+          echo "==> Inspecting .tar.gz file permissions..."
+          tar -tzvf "release-dist/${{ steps.meta.outputs.tar_file }}"
+
+          echo "==> Checking helper scripts line endings..."
+          ! grep -q $'\r' release-dist/install.sh
+          ! grep -q $'\r' release-dist/uninstall.sh
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: luci-app-geoip-guard-${{ steps.meta.outputs.tar_ver }}
+          path: release-dist/*
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Write workflow job summary
+        run: |
+          {
+            echo "## GeoIP Guard Build Summary (\`${{ steps.meta.outputs.tag }}\`)"
+            echo ""
+            echo "| 产物文件 | 适用系统 | 大小 |"
+            echo "| --- | --- | ---: |"
+            for f in \
+              "${{ steps.meta.outputs.apk_file }}|OpenWrt / ImmortalWrt 25.12+ (\`apk\`)" \
+              "${{ steps.meta.outputs.ipk_file }}|OpenWrt / ImmortalWrt 23.05 / 24.10 (\`opkg\`)" \
+              "${{ steps.meta.outputs.tar_file }}|通用 \`firewall4 + ucode\` 固件（配合 \`install.sh\`）" \
+              "install.sh|通用安装脚本" \
+              "uninstall.sh|卸载脚本（支持 \`--purge\`）" \
+              "SHA256SUMS.txt|产物 SHA-256 校验值"
+            do
+              fname="${f%%|*}"
+              desc="${f#*|}"
+              fsize="$(stat -c %s "release-dist/${fname}")"
+              echo "| \`${fname}\` | ${desc} | ${fsize} B |"
+            done
+            echo ""
+            echo "- **内置离线 IP 库**：\`ip2region xdb (v${{ steps.meta.outputs.db_version }})\` — ${{ steps.meta.outputs.db_provinces }} 省 / ${{ steps.meta.outputs.db_cities }} 市（IPv4: ${{ steps.meta.outputs.db_v4 }} 条，IPv6: ${{ steps.meta.outputs.db_v6 }} 条）"
+            echo ""
+            echo '```text'
+            cat release-dist/SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish GitHub Release
+        if: ${{ steps.meta.outputs.should_release == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          REPO: ${{ github.repository }}
+          APK_FILE: ${{ steps.meta.outputs.apk_file }}
+          IPK_FILE: ${{ steps.meta.outputs.ipk_file }}
+          TAR_FILE: ${{ steps.meta.outputs.tar_file }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          DB_VER: ${{ steps.meta.outputs.db_version }}
+          DB_PROVS: ${{ steps.meta.outputs.db_provinces }}
+          DB_CITIES: ${{ steps.meta.outputs.db_cities }}
+          DB_V4: ${{ steps.meta.outputs.db_v4 }}
+          DB_V6: ${{ steps.meta.outputs.db_v6 }}
+        run: |
+          set -euo pipefail
+
+          BASE_DL="https://github.com/${REPO}/releases/download/${TAG}"
+          {
+            echo "## GeoIP Guard ${TAG}"
+            echo ""
+            echo "专为 **OpenWrt / ImmortalWrt (\`firewall4\` / \`nftables\` + \`ucode\`)** 打造的 IPv4/IPv6 双栈市级 IP 归属地防火墙与对外临时放行门户。"
+            echo ""
+            echo "### 产物说明"
+            echo ""
+            echo "| 文件 | 适用版本 | 安装方式 |"
+            echo "| --- | --- | --- |"
+            echo "| \`${APK_FILE}\` | OpenWrt / ImmortalWrt **25.12+** (\`apk\`) | \`apk add --allow-untrusted ${APK_FILE}\` |"
+            echo "| \`${IPK_FILE}\` | OpenWrt / ImmortalWrt **23.05 / 24.10** (\`opkg\`) | \`opkg install ${IPK_FILE}\` |"
+            echo "| \`${TAR_FILE}\` + \`install.sh\` | 通用 \`firewall4 + ucode\` 固件 | \`sh install.sh ${TAR_FILE}\` |"
+            echo "| \`SHA256SUMS.txt\` | 全平台校验 | \`sha256sum -c SHA256SUMS.txt\` |"
+            echo ""
+            echo "### 一键下载安装示例"
+            echo ""
+            echo "**OpenWrt / ImmortalWrt 25.12+ (\`apk\`)**"
+            echo '```sh'
+            echo "wget -O /tmp/${APK_FILE} ${BASE_DL}/${APK_FILE}"
+            echo "apk add --allow-untrusted /tmp/${APK_FILE}"
+            echo '```'
+            echo ""
+            echo "**OpenWrt / ImmortalWrt 23.05 / 24.10 (\`opkg\`)**"
+            echo '```sh'
+            echo "wget -O /tmp/${IPK_FILE} ${BASE_DL}/${IPK_FILE}"
+            echo "opkg install /tmp/${IPK_FILE}"
+            echo '```'
+            echo ""
+            echo "### 内置离线库信息"
+            echo ""
+            echo "- 数据源：\`ip2region\` v4 + v6 离线库（版本 \`${DB_VER}\`）"
+            echo "- 覆盖范围：**${DB_PROVS} 省 / ${DB_CITIES} 市**（IPv4 记录 **${DB_V4}** 条 / IPv6 记录 **${DB_V6}** 条）"
+            echo ""
+            echo "### SHA-256 校验值"
+            echo ""
+            echo '```text'
+            cat release-dist/SHA256SUMS.txt
+            echo '```'
+          } > release-notes.md
+
+          AUTO_NOTES="$(gh api "repos/${REPO}/releases/generate-notes" -f tag_name="${TAG}" -f target_commitish="${GITHUB_SHA}" --jq '.body' 2>/dev/null || true)"
+          if [ -n "$AUTO_NOTES" ]; then
+            {
+              echo ""
+              echo "---"
+              echo ""
+              echo "$AUTO_NOTES"
+            } >> release-notes.md
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "==> Release ${TAG} already exists; updating assets and notes..."
+            gh release upload "${TAG}" release-dist/* --clobber
+            if [ "${PRERELEASE}" = "true" ]; then
+              gh release edit "${TAG}" --title "GeoIP Guard ${TAG}" --notes-file release-notes.md --prerelease
+            else
+              gh release edit "${TAG}" --title "GeoIP Guard ${TAG}" --notes-file release-notes.md --prerelease=false
+            fi
+          else
+            echo "==> Creating new GitHub Release ${TAG}..."
+            CREATE_ARGS=(
+              release create "${TAG}" release-dist/*
+              --target "${GITHUB_SHA}"
+              --title "GeoIP Guard ${TAG}"
+              --notes-file release-notes.md
+            )
+            if [ "${PRERELEASE}" = "true" ]; then
+              CREATE_ARGS+=(--prerelease)
+            fi
+            gh "${CREATE_ARGS[@]}"
+          fi

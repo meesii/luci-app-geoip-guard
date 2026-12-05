@@ -1,0 +1,29 @@
+{
+	"admin/network/geoip_guard": {
+		"title": "IP归属地拦截",
+		"order": 65,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-geoip-guard" ],
+			"uci": { "geoip_guard": true }
+		}
+	},
+	"admin/network/geoip_guard/rules": {
+		"title": "规则与设置",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "geoip_guard/rules"
+		}
+	},
+	"admin/network/geoip_guard/tools": {
+		"title": "临时放行与测试",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "geoip_guard/tools"
+		}
+	}
+}

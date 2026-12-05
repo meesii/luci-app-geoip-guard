@@ -1,0 +1,1346 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>GeoIP Guard · 远程通行</title>
+<style>
+:root {
+	/* Linear Design System Tokens (uiuxskills-linear) */
+	--colors-primary: #F7F8F8;
+	--colors-secondary: #9C9DA1;
+	--colors-background: #000000;
+	--colors-surface: #121212;
+	--colors-surface-container: #191D20;
+	--colors-outline: #383B3F;
+	--colors-accent-indigo: #6366F1;
+	--colors-error: #EB5757;
+	--colors-success: #27A644;
+	--colors-on-primary: #000000;
+	--colors-on-surface: #F7F8F8;
+
+	--font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+	--font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+	--rounded-sm: 4px;
+	--rounded-md: 8px;
+	--rounded-lg: 12px;
+	--rounded-full: 9999px;
+
+	--spacing-xs: 4px;
+	--spacing-sm: 8px;
+	--spacing-md: 16px;
+	--spacing-lg: 24px;
+	--spacing-xl: 32px;
+	--spacing-2xl: 48px;
+
+	--motion-duration-short: 100ms;
+	--motion-duration-medium: 200ms;
+	--motion-easing-standard: cubic-bezier(0.4, 0, 0.2, 1);
+
+	--elevation-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+	--elevation-md: 0 4px 12px rgba(0, 0, 0, 0.6);
+	--elevation-lg: 0 12px 24px rgba(0, 0, 0, 0.8);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+	margin: 0;
+	padding: 0;
+	background: var(--colors-background);
+	color: var(--colors-on-surface);
+	font-family: var(--font-sans);
+	font-size: 14px;
+	line-height: 1.5;
+	-webkit-font-smoothing: antialiased;
+	touch-action: manipulation;
+	-webkit-text-size-adjust: 100%;
+	overflow-x: hidden;
+}
+
+.page-container {
+	max-width: 880px;
+	margin: 0 auto;
+	padding: var(--spacing-lg) var(--spacing-md) var(--spacing-2xl);
+}
+
+/* Topbar */
+.topbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing-md);
+	padding-bottom: var(--spacing-md);
+	margin-bottom: var(--spacing-lg);
+	border-bottom: 1px solid var(--colors-outline);
+}
+
+.brand {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing-sm);
+	min-width: 0;
+}
+
+.brand-mark {
+	width: 28px;
+	height: 28px;
+	border-radius: var(--rounded-md);
+	background: var(--colors-surface-container);
+	border: 1px solid var(--colors-outline);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--colors-primary);
+	flex-shrink: 0;
+}
+
+.brand-title {
+	font-size: 1rem;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	color: var(--colors-primary);
+	white-space: nowrap;
+}
+
+.brand-sub {
+	font-size: 0.75rem;
+	color: var(--colors-secondary);
+	margin-left: var(--spacing-xs);
+}
+
+.topbar-actions {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing-sm);
+	flex-wrap: wrap;
+	justify-content: flex-end;
+}
+
+/* Cards */
+.card {
+	background: var(--colors-surface);
+	border: 1px solid var(--colors-outline);
+	border-radius: var(--rounded-lg);
+	padding: var(--spacing-lg);
+	margin-bottom: var(--spacing-md);
+	box-shadow: var(--elevation-sm);
+}
+
+.card-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing-sm);
+	margin-bottom: var(--spacing-md);
+}
+
+.card-title {
+	margin: 0;
+	font-size: 0.9375rem;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	color: var(--colors-primary);
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.card-title-icon {
+	color: var(--colors-secondary);
+	flex-shrink: 0;
+}
+
+.card-meta {
+	font-size: 0.75rem;
+	color: var(--colors-secondary);
+}
+
+/* Badges (rounded-full strictly for badges) */
+.badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 10px;
+	border-radius: var(--rounded-full);
+	font-size: 0.75rem;
+	font-weight: 500;
+	line-height: 1;
+	letter-spacing: 0.02em;
+	white-space: nowrap;
+	background: var(--colors-surface-container);
+	color: var(--colors-secondary);
+	border: 1px solid var(--colors-outline);
+}
+
+.badge-success {
+	background: rgba(39, 166, 68, 0.07);
+	color: var(--colors-success);
+	border-color: rgba(39, 166, 68, 0.25);
+}
+
+.badge-error {
+	background: rgba(243, 78, 82, 0.1);
+	color: var(--colors-error);
+	border-color: rgba(235, 87, 87, 0.28);
+}
+
+.badge-indigo {
+	background: rgba(99, 102, 241, 0.12);
+	color: #A5B4FC;
+	border-color: rgba(99, 102, 241, 0.3);
+}
+
+.dot {
+	width: 6px;
+	height: 6px;
+	border-radius: var(--rounded-full);
+	background: currentColor;
+	flex-shrink: 0;
+}
+
+/* Buttons (rounded-md strictly) */
+.btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	height: 36px;
+	padding: 0 14px;
+	border-radius: var(--rounded-md);
+	font-family: var(--font-sans);
+	font-size: 0.875rem;
+	font-weight: 500;
+	line-height: 1;
+	cursor: pointer;
+	border: 1px solid transparent;
+	white-space: nowrap;
+	transition: background var(--motion-duration-short) var(--motion-easing-standard),
+	            border-color var(--motion-duration-short) var(--motion-easing-standard),
+	            color var(--motion-duration-short) var(--motion-easing-standard);
+}
+
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.btn-primary {
+	background: var(--colors-primary);
+	color: var(--colors-on-primary);
+}
+.btn-primary:hover:not(:disabled) { background: #ffffff; }
+
+.btn-secondary {
+	background: var(--colors-surface-container);
+	color: var(--colors-on-surface);
+	border-color: var(--colors-outline);
+}
+.btn-secondary:hover:not(:disabled) {
+	background: #23282C;
+	border-color: #4B5056;
+}
+
+.btn-danger-ghost {
+	background: transparent;
+	color: var(--colors-error);
+	border-color: rgba(235, 87, 87, 0.32);
+}
+.btn-danger-ghost:hover:not(:disabled) {
+	background: rgba(243, 78, 82, 0.1);
+}
+
+.btn-sm {
+	height: 30px;
+	padding: 0 10px;
+	font-size: 0.75rem;
+}
+
+/* Inputs */
+.input, .select {
+	width: 100%;
+	height: 36px;
+	padding: 0 12px;
+	border-radius: var(--rounded-md);
+	background: var(--colors-surface);
+	color: var(--colors-on-surface);
+	border: 1px solid var(--colors-outline);
+	font-family: var(--font-sans);
+	font-size: 0.875rem;
+	outline: none;
+	transition: border-color var(--motion-duration-short) var(--motion-easing-standard);
+}
+
+.input::placeholder { color: var(--colors-secondary); opacity: 0.75; }
+.input:focus, .select:focus { border-color: var(--colors-accent-indigo); }
+
+.select {
+	background-color: var(--colors-surface-container);
+	cursor: pointer;
+}
+
+/* Hero Self-Allow Section */
+.hero-top {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--spacing-md);
+	margin-bottom: var(--spacing-md);
+}
+
+.hero-ip {
+	font-family: var(--font-mono);
+	font-size: clamp(1.125rem, 3.6vw, 1.75rem);
+	font-weight: 600;
+	letter-spacing: -0.02em;
+	line-height: 1.25;
+	font-variant-numeric: tabular-nums;
+	color: var(--colors-primary);
+	word-break: break-all;
+}
+
+.hero-region {
+	margin-top: var(--spacing-xs);
+	font-size: 0.875rem;
+	color: var(--colors-secondary);
+}
+
+/* Segmented TTL Selector (rounded-md, Linear style) */
+.ttl-group {
+	display: grid;
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	gap: 6px;
+	margin-bottom: var(--spacing-md);
+}
+
+.ttl-btn {
+	height: 34px;
+	border-radius: var(--rounded-md);
+	background: var(--colors-background);
+	border: 1px solid var(--colors-outline);
+	color: var(--colors-secondary);
+	font-size: 0.8125rem;
+	font-weight: 500;
+	cursor: pointer;
+	transition: all var(--motion-duration-short) var(--motion-easing-standard);
+}
+
+.ttl-btn:hover {
+	color: var(--colors-primary);
+	border-color: #4B5056;
+}
+
+.ttl-btn.active {
+	background: var(--colors-surface-container);
+	color: var(--colors-primary);
+	border-color: var(--colors-accent-indigo);
+}
+
+/* Form rows */
+.form-grid-add {
+	display: grid;
+	grid-template-columns: minmax(150px, 1.2fr) 110px minmax(120px, 1fr) auto;
+	gap: var(--spacing-sm);
+	margin-bottom: var(--spacing-md);
+}
+
+.form-grid-test {
+	display: grid;
+	grid-template-columns: minmax(140px, 1.2fr) minmax(140px, 1.2fr) 100px auto;
+	gap: var(--spacing-sm);
+}
+
+/* Flush Linear List inside Card (no double borders!) */
+.card-flush {
+	padding-bottom: 0;
+	overflow: hidden;
+}
+
+.list {
+	margin: 0 calc(var(--spacing-lg) * -1);
+	border-top: 1px solid rgba(56, 59, 63, 0.7);
+}
+
+.list-head {
+	display: grid;
+	align-items: center;
+	gap: 12px;
+	padding: 8px var(--spacing-lg);
+	font-size: 0.75rem;
+	font-weight: 500;
+	color: var(--colors-secondary);
+	background: rgba(25, 29, 32, 0.45);
+	border-bottom: 1px solid rgba(56, 59, 63, 0.55);
+}
+
+.list-head-rules,
+.rule-row {
+	grid-template-columns: minmax(160px, 1.35fr) minmax(175px, 1.35fr) minmax(120px, 1fr) 68px 44px;
+}
+
+.list-head-temp,
+.temp-row {
+	grid-template-columns: 140px minmax(140px, 1.2fr) minmax(100px, 1fr) 90px 54px;
+}
+
+.list-head-rec,
+.rec-row {
+	grid-template-columns: 112px minmax(110px, 1fr) 136px minmax(110px, 1fr) 76px 52px;
+}
+
+.rec-row {
+	display: grid;
+	align-items: center;
+	gap: 10px;
+	padding: 11px var(--spacing-lg);
+	border-top: 1px solid rgba(56, 59, 63, 0.45);
+	transition: background var(--motion-duration-short) var(--motion-easing-standard);
+}
+.rec-row:first-child { border-top: none; }
+.rec-row:hover { background: rgba(25, 29, 32, 0.55); }
+
+.list-empty {
+	padding: 36px var(--spacing-md);
+	text-align: center;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+}
+
+.empty-icon {
+	width: 40px;
+	height: 40px;
+	border-radius: var(--rounded-lg);
+	background: var(--colors-surface-container);
+	border: 1px solid var(--colors-outline);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--colors-secondary);
+	margin-bottom: 4px;
+}
+
+.empty-title {
+	font-size: 0.875rem;
+	font-weight: 500;
+	color: var(--colors-primary);
+}
+
+.empty-desc {
+	font-size: 0.75rem;
+	color: var(--colors-secondary);
+	max-width: 280px;
+}
+
+.rule-row,
+.temp-row {
+	display: grid;
+	align-items: center;
+	gap: 12px;
+	padding: 12px var(--spacing-lg);
+	border-top: 1px solid rgba(56, 59, 63, 0.45);
+	transition: background var(--motion-duration-short) var(--motion-easing-standard);
+}
+.rule-row:first-child,
+.temp-row:first-child { border-top: none; }
+.rule-row:hover,
+.temp-row:hover { background: rgba(25, 29, 32, 0.55); }
+
+.cell-name {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.rule-name-text {
+	font-size: 0.875rem;
+	font-weight: 500;
+	color: var(--colors-primary);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.rule-mode-tag {
+	font-size: 0.6875rem;
+	font-weight: 500;
+	padding: 2px 6px;
+	border-radius: var(--rounded-full);
+	flex-shrink: 0;
+	line-height: 1.2;
+}
+.rule-mode-wl { color: #A5B4FC; background: rgba(99, 102, 241, 0.14); }
+.rule-mode-bl { color: var(--colors-error); background: rgba(235, 87, 87, 0.12); }
+.rule-mode-st { color: #FBBF24; background: rgba(245, 158, 11, 0.14); }
+.rule-mode-ok { color: var(--colors-success); background: rgba(39, 166, 68, 0.14); }
+
+.cell-target {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.target-ip {
+	font-family: var(--font-mono);
+	font-size: 0.8125rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--colors-on-surface);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.target-port {
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+	color: var(--colors-secondary);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.cell-region {
+	font-size: 0.8125rem;
+	color: var(--colors-secondary);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.cell-stat {
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--colors-secondary);
+	text-align: right;
+	white-space: nowrap;
+}
+
+.cell-act {
+	display: flex;
+	justify-content: flex-end;
+	align-items: center;
+}
+
+.row-mono {
+	font-family: var(--font-mono);
+	font-size: 0.8125rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--colors-primary);
+}
+
+/* Linear Minimal Toggle Switch */
+.switch {
+	position: relative;
+	width: 34px;
+	height: 20px;
+	border-radius: var(--rounded-full);
+	background: var(--colors-surface-container);
+	border: 1px solid var(--colors-outline);
+	cursor: pointer;
+	padding: 0;
+	flex-shrink: 0;
+	transition: background var(--motion-duration-short) var(--motion-easing-standard),
+	            border-color var(--motion-duration-short) var(--motion-easing-standard);
+}
+.switch::after {
+	content: '';
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 14px;
+	height: 14px;
+	border-radius: var(--rounded-full);
+	background: var(--colors-secondary);
+	transition: transform var(--motion-duration-short) var(--motion-easing-standard),
+	            background var(--motion-duration-short) var(--motion-easing-standard);
+}
+.switch.on {
+	background: rgba(39, 166, 68, 0.22);
+	border-color: rgba(39, 166, 68, 0.65);
+}
+.switch.on::after {
+	transform: translateX(14px);
+	background: var(--colors-success);
+}
+
+.btn-link-danger {
+	background: none;
+	border: none;
+	color: var(--colors-secondary);
+	font-size: 0.75rem;
+	font-weight: 500;
+	cursor: pointer;
+	padding: 4px 6px;
+	border-radius: var(--rounded-sm);
+	transition: color var(--motion-duration-short) var(--motion-easing-standard),
+	            background var(--motion-duration-short) var(--motion-easing-standard);
+}
+.btn-link-danger:hover {
+	color: var(--colors-error);
+	background: rgba(235, 87, 87, 0.1);
+}
+
+/* Mobile meta line (hidden on desktop) */
+.mobile-meta { display: none; }
+
+/* Test result box */
+.result-box {
+	margin-top: var(--spacing-md);
+	padding: 12px var(--spacing-md);
+	border-radius: var(--rounded-md);
+	background: var(--colors-surface-container);
+	border: 1px solid var(--colors-outline);
+	font-size: 0.875rem;
+	display: none;
+}
+.result-box.show { display: block; }
+
+/* Login View */
+.login-shell {
+	max-width: 380px;
+	margin: var(--spacing-2xl) auto 0;
+}
+
+.login-head {
+	margin-bottom: var(--spacing-lg);
+}
+
+.login-head h1 {
+	margin: var(--spacing-sm) 0 4px;
+	font-size: 1.25rem;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	color: var(--colors-primary);
+}
+
+.login-ip-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing-sm);
+	padding: 10px 12px;
+	border-radius: var(--rounded-md);
+	background: var(--colors-background);
+	border: 1px solid var(--colors-outline);
+	margin-bottom: var(--spacing-md);
+}
+
+.field { margin-bottom: 12px; }
+.field label {
+	display: block;
+	font-size: 0.75rem;
+	font-weight: 500;
+	color: var(--colors-secondary);
+	margin-bottom: 6px;
+}
+
+/* Toast notification */
+.toast {
+	position: fixed;
+	top: var(--spacing-md);
+	left: 50%;
+	transform: translateX(-50%) translateY(-16px);
+	opacity: 0;
+	pointer-events: none;
+	z-index: 100;
+	max-width: calc(100vw - 32px);
+	padding: 10px 16px;
+	border-radius: var(--rounded-md);
+	background: var(--colors-surface-container);
+	border: 1px solid var(--colors-outline);
+	color: var(--colors-primary);
+	font-size: 0.875rem;
+	box-shadow: var(--elevation-md);
+	transition: opacity var(--motion-duration-medium) var(--motion-easing-standard),
+	            transform var(--motion-duration-medium) var(--motion-easing-standard);
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast.toast-ok { border-color: rgba(39, 166, 68, 0.45); }
+.toast.toast-err { border-color: rgba(235, 87, 87, 0.5); color: #FCA5A5; }
+
+.alert-warn {
+	padding: 10px 12px;
+	border-radius: var(--rounded-md);
+	background: rgba(243, 78, 82, 0.1);
+	border: 1px solid rgba(235, 87, 87, 0.3);
+	color: #FCA5A5;
+	font-size: 0.8125rem;
+	margin-bottom: var(--spacing-md);
+	display: none;
+}
+.alert-warn.show { display: block; }
+
+.hidden { display: none !important; }
+
+/* Mobile Responsive (< 768px) */
+@media (max-width: 767px) {
+	.input, .select {
+		font-size: 16px;
+	}
+	.page-container {
+		padding: var(--spacing-md) 12px var(--spacing-xl);
+	}
+	.topbar {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 12px;
+		margin-bottom: var(--spacing-md);
+	}
+	.topbar-actions {
+		justify-content: space-between;
+	}
+	.card {
+		padding: var(--spacing-md);
+	}
+	.hero-top {
+		flex-direction: column;
+		align-items: stretch;
+	}
+	.hero-ip {
+		font-size: 1.5rem;
+	}
+	.hero-top .btn {
+		width: 100%;
+		height: 40px;
+	}
+	.ttl-group {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+	.ttl-btn {
+		height: 36px;
+	}
+	.form-grid-add,
+	.form-grid-test {
+		grid-template-columns: 1fr;
+	}
+	.form-grid-add .btn,
+	.form-grid-test .btn {
+		width: 100%;
+		height: 38px;
+	}
+	.list {
+		margin: 0 calc(var(--spacing-md) * -1);
+	}
+	.list-head { display: none; }
+	.rule-row {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 6px;
+		padding: 12px var(--spacing-md);
+	}
+	.rule-row .cell-target,
+	.rule-row .cell-region,
+	.rule-row .cell-stat { display: none; }
+	.rule-row .cell-name {
+		width: 100%;
+		justify-content: space-between;
+	}
+	.rule-row .cell-act { display: none; }
+	.mobile-meta {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 10px;
+		font-size: 0.75rem;
+		color: var(--colors-secondary);
+		padding-left: 14px;
+	}
+	.mobile-meta .m-mono {
+		font-family: var(--font-mono);
+		color: var(--colors-on-surface);
+	}
+	.temp-row {
+		grid-template-columns: 1fr auto;
+		gap: 4px 10px;
+		padding: 12px var(--spacing-md);
+	}
+	.temp-row .cell-region,
+	.temp-row .cell-remark { grid-column: 1 / -1; }
+	.temp-row .cell-stat { text-align: left; }
+	.rec-row {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 5px;
+		padding: 11px var(--spacing-md);
+	}
+	.rec-row .r-desk { display: none; }
+	.rec-row .r-mob-top {
+		display: flex !important;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+	.rec-row .r-mob-sub {
+		display: flex !important;
+		flex-wrap: wrap;
+		gap: 4px 10px;
+		font-size: 0.75rem;
+		color: var(--colors-secondary);
+	}
+	.login-shell {
+		margin-top: var(--spacing-lg);
+	}
+}
+</style>
+</head>
+<body>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<div class="page-container">
+
+	<!-- Login View -->
+	<div id="loginView" class="login-shell hidden">
+		<div class="card">
+			<div class="login-head">
+				<div class="brand">
+					<div class="brand-mark">
+						<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+					</div>
+					<span class="brand-title">GeoIP Guard</span>
+				</div>
+				<h1>远程放行验证</h1>
+				<div class="card-meta">验证身份后可为当前网络开启临时通行并管理拦截策略</div>
+			</div>
+
+			<div class="login-ip-bar">
+				<div>
+					<div style="font-size:0.75rem;color:var(--colors-secondary);">当前来访 IP</div>
+					<div id="loginIp" class="row-mono">检测中...</div>
+				</div>
+				<div id="loginRegion" class="card-meta" style="text-align:right;">-</div>
+			</div>
+
+			<div id="unconfiguredWarn" class="alert-warn">
+				后台尚未设置门户密码。请先在 OpenWrt LuCI → 网络 → IP归属地拦截 → 对外临时放行门户 设置密码。
+			</div>
+
+			<form id="loginForm">
+				<div class="field">
+					<label for="uUser">账号</label>
+					<input id="uUser" class="input" type="text" value="admin" autocomplete="username" required>
+				</div>
+				<div class="field">
+					<label for="uPass">密码</label>
+					<input id="uPass" class="input" type="password" placeholder="输入门户密码" autocomplete="current-password" required>
+				</div>
+				<button type="submit" class="btn btn-primary" style="width:100%;height:40px;margin-top:4px;">登录 →</button>
+			</form>
+		</div>
+	</div>
+
+	<!-- Dashboard View -->
+	<div id="dashView" class="hidden">
+		<header class="topbar">
+			<div class="brand">
+				<div class="brand-mark">
+					<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+				</div>
+				<span class="brand-title">GeoIP Guard</span>
+				<span class="brand-sub">远程通行</span>
+			</div>
+			<div class="topbar-actions">
+				<span id="globalBadge" class="badge"><span class="dot"></span>加载中</span>
+				<div style="display:flex;gap:6px;">
+					<button id="btnToggleGlobal" class="btn btn-secondary btn-sm">暂停拦截</button>
+					<button id="btnRefresh" class="btn btn-secondary btn-sm">刷新</button>
+					<button id="btnLogout" class="btn btn-secondary btn-sm">退出</button>
+				</div>
+			</div>
+		</header>
+
+		<!-- Hero Self-Allow Card -->
+		<section class="card">
+			<div class="card-header">
+				<h2 class="card-title">
+					<svg class="card-title-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+					本机临时通行
+				</h2>
+				<span class="card-meta">到期自动失效</span>
+			</div>
+
+			<div class="hero-top">
+				<div>
+					<div id="myIp" class="hero-ip">-</div>
+					<div id="myRegion" class="hero-region">正在识别归属地...</div>
+				</div>
+				<button id="btnAllowSelf" class="btn btn-primary">放行当前 IP →</button>
+			</div>
+
+			<div class="ttl-group" id="ttlGroup">
+				<button type="button" class="ttl-btn" data-ttl="1800">30 分钟</button>
+				<button type="button" class="ttl-btn active" data-ttl="3600">1 小时</button>
+				<button type="button" class="ttl-btn" data-ttl="14400">4 小时</button>
+				<button type="button" class="ttl-btn" data-ttl="43200">12 小时</button>
+				<button type="button" class="ttl-btn" data-ttl="86400">24 小时</button>
+				<button type="button" class="ttl-btn" data-ttl="604800">7 天</button>
+			</div>
+
+			<input id="selfRemark" class="input" type="text" placeholder="备注（可选，例如：出差手机 / 酒店 WiFi）">
+		</section>
+
+		<!-- Active Temp-Allow List -->
+		<section class="card card-flush">
+			<div class="card-header">
+				<h2 class="card-title">
+					<svg class="card-title-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+					临时通行名单
+				</h2>
+				<span id="tempCount" class="card-meta">0 个 IP</span>
+			</div>
+
+			<div class="form-grid-add">
+				<input id="manualIp" class="input" type="text" placeholder="手动放行其他 IPv4 / IPv6">
+				<select id="manualTtl" class="select">
+					<option value="1800">30 分钟</option>
+					<option value="3600" selected>1 小时</option>
+					<option value="14400">4 小时</option>
+					<option value="43200">12 小时</option>
+					<option value="86400">24 小时</option>
+					<option value="604800">7 天</option>
+				</select>
+				<input id="manualRemark" class="input" type="text" placeholder="备注（可选）">
+				<button id="btnManualAdd" class="btn btn-secondary">添加放行</button>
+			</div>
+
+			<div class="list">
+				<div id="tempHead" class="list-head list-head-temp">
+					<span>IP 地址</span>
+					<span>归属地</span>
+					<span>备注</span>
+					<span style="text-align:right;">剩余时间</span>
+					<span style="text-align:right;">操作</span>
+				</div>
+				<div id="tempList"></div>
+			</div>
+		</section>
+
+		<!-- Rules Quick Management -->
+		<section class="card card-flush">
+			<div class="card-header">
+				<h2 class="card-title">
+					<svg class="card-title-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+					地域拦截策略
+				</h2>
+				<span id="rulesSummary" class="card-meta">0 条策略</span>
+			</div>
+			<div class="list">
+				<div id="rulesHead" class="list-head list-head-rules">
+					<span>策略名称</span>
+					<span>内网目标与端口</span>
+					<span>归属地</span>
+					<span style="text-align:right;">已拦截</span>
+					<span style="text-align:right;">开关</span>
+				</div>
+				<div id="rulesList"></div>
+			</div>
+		</section>
+
+		<!-- Recent Interception Records -->
+		<section class="card card-flush">
+			<div class="card-header">
+				<h2 class="card-title">
+					<svg class="card-title-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+					近期访问记录（拦截 / 放行）
+				</h2>
+				<span id="recSummary" class="card-meta">最近 20 条</span>
+			</div>
+			<div class="list">
+				<div id="recHead" class="list-head list-head-rec">
+					<span>时间</span>
+					<span>命中策略</span>
+					<span>来源 IP</span>
+					<span>归属地</span>
+					<span style="text-align:right;">端口</span>
+					<span style="text-align:right;">操作</span>
+				</div>
+				<div id="recList"></div>
+			</div>
+		</section>
+
+		<!-- Quick IP Test -->
+		<section class="card">
+			<div class="card-header">
+				<h2 class="card-title">
+					<svg class="card-title-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+					归属地与命中检测
+				</h2>
+				<span class="card-meta">模拟入站判定</span>
+			</div>
+			<div class="form-grid-test">
+				<input id="qIp" class="input" type="text" placeholder="源公网 IPv4 / IPv6">
+				<input id="qDst" class="input" type="text" placeholder="目标内网 IP（可选）">
+				<input id="qPort" class="input" type="text" placeholder="端口（可选）">
+				<button id="btnTest" class="btn btn-secondary">开始测试</button>
+			</div>
+			<div id="testOut" class="result-box"></div>
+		</section>
+	</div>
+
+</div>
+
+<script>
+document.addEventListener('gesturestart', function(e) { e.preventDefault(); });
+document.addEventListener('gesturechange', function(e) { e.preventDefault(); });
+(function() {
+	var selectedTtl = 3600;
+	var globalEnabled = false;
+
+	function $(id) { return document.getElementById(id); }
+
+	function esc(s) {
+		return String(s == null ? '' : s)
+			.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+			.replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+	}
+
+	function toast(text, isErr) {
+		var el = $('toast');
+		el.textContent = text;
+		el.className = 'toast show ' + (isErr ? 'toast-err' : 'toast-ok');
+		clearTimeout(el._t);
+		el._t = setTimeout(function() { el.className = 'toast'; }, 3500);
+	}
+
+	function fmtDur(s) {
+		s = Math.max(0, Number(s) || 0);
+		var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+		var p = [];
+		if (d) p.push(d + '天');
+		if (h) p.push(h + '时');
+		if (m) p.push(m + '分');
+		if (!p.length || sec) p.push(sec + '秒');
+		return p.join('');
+	}
+
+	function fmtProto(p) {
+		p = String(p || 'tcpudp').toLowerCase();
+		if (p === 'tcpudp') return 'TCP/UDP';
+		return p.toUpperCase();
+	}
+
+	function fmtTs(ts) {
+		if (!ts) return '-';
+		var d = new Date(Number(ts) * 1000);
+		function pad(n) { return n < 10 ? ('0' + n) : ('' + n); }
+		return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+	}
+
+	function api(action, body) {
+		var opts = { credentials: 'same-origin' };
+		if (body !== undefined) {
+			opts.method = 'POST';
+			opts.headers = { 'Content-Type': 'application/json' };
+			opts.body = JSON.stringify(body);
+		}
+		return fetch('/cgi-bin/api?action=' + encodeURIComponent(action), opts)
+			.then(function(r) { return r.json(); });
+	}
+
+	function showLogin(me) {
+		$('dashView').classList.add('hidden');
+		$('loginView').classList.remove('hidden');
+		$('loginIp').textContent = me.client_ip || '-';
+		var lk = me.lookup || {};
+		$('loginRegion').textContent = (lk.region || '未知') + (lk.isp ? ' · ' + lk.isp : '');
+		if (!me.portal_configured) $('unconfiguredWarn').classList.add('show');
+		else $('unconfiguredWarn').classList.remove('show');
+	}
+
+	function loadDashboard() {
+		return api('dashboard').then(function(d) {
+			if (!d.ok) { init(); return; }
+			$('loginView').classList.add('hidden');
+			$('dashView').classList.remove('hidden');
+
+			$('myIp').textContent = d.client_ip || '-';
+			var lk = d.lookup || {};
+			$('myRegion').textContent = (lk.country ? lk.country + ' · ' : '') + (lk.region || '未知') + (lk.isp ? ' · ' + lk.isp : '');
+
+			var st = d.status || {};
+			globalEnabled = !!st.enabled;
+			var gb = $('globalBadge');
+			gb.innerHTML = '<span class="dot"></span>' + (st.nft_active
+				? ('运行中 · 已拦截 ' + (st.total_packets || 0) + ' 包')
+				: (globalEnabled ? '已启用(待加载)' : '已暂停'));
+			gb.className = 'badge ' + (st.nft_active ? 'badge-success' : 'badge-error');
+			$('btnToggleGlobal').textContent = globalEnabled ? '暂停拦截' : '恢复拦截';
+
+			// Render Temp-Allow List
+			var tlEl = $('tempList');
+			var tl = d.temp_list || [];
+			$('tempCount').textContent = tl.length + ' 个 IP';
+			$('tempHead').classList.toggle('hidden', tl.length === 0);
+			tlEl.innerHTML = '';
+			if (!tl.length) {
+				tlEl.innerHTML =
+					'<div class="list-empty">' +
+						'<div class="empty-icon">' +
+							'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>' +
+						'</div>' +
+						'<div class="empty-title">暂无临时通行 IP</div>' +
+						'<div class="empty-desc">点击上方「放行当前 IP」或手动输入 IPv4 / IPv6 即可添加，到期将自动收回</div>' +
+					'</div>';
+			} else {
+				tl.forEach(function(item) {
+					var row = document.createElement('div');
+					row.className = 'temp-row';
+					row.innerHTML =
+						'<div class="row-mono">' + esc(item.ip) + '</div>' +
+						'<div class="cell-region">' + esc(item.region || '未知') + (item.isp ? ' · ' + esc(item.isp) : '') + '</div>' +
+						'<div class="cell-region cell-remark">' + esc(item.remark || '-') + '</div>' +
+						'<div class="cell-stat">' + fmtDur(item.remaining) + '</div>' +
+						'<div class="cell-act"></div>';
+					var btn = document.createElement('button');
+					btn.className = 'btn-link-danger';
+					btn.textContent = '撤销';
+					btn.onclick = function() {
+						api('temp_del', { ip: item.ip }).then(function(r) {
+							toast(r.ok ? ('已撤销 ' + item.ip) : (r.error || '撤销失败'), !r.ok);
+							loadDashboard();
+						});
+					};
+					row.querySelector('.cell-act').appendChild(btn);
+					tlEl.appendChild(row);
+				});
+			}
+
+			// Render Rules List (Clean aligned Linear columns on desktop, calm 2-line rows on mobile)
+			var rlEl = $('rulesList');
+			var rules = d.rules || [];
+			var enCount = rules.filter(function(r) { return r.enabled; }).length;
+			$('rulesSummary').textContent = '已启用 ' + enCount + ' / ' + rules.length + ' 条';
+			$('rulesHead').classList.toggle('hidden', rules.length === 0);
+			rlEl.innerHTML = '';
+			if (!rules.length) {
+				rlEl.innerHTML =
+					'<div class="list-empty">' +
+						'<div class="empty-icon">' +
+							'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9.5 9.5l5 5"/><path d="M14.5 9.5l-5 5"/></svg>' +
+						'</div>' +
+						'<div class="empty-title">暂未配置地域拦截策略</div>' +
+						'<div class="empty-desc">请前往 OpenWrt LuCI 后台「网络 → IP归属地拦截」添加规则</div>' +
+					'</div>';
+			} else {
+				rules.forEach(function(r) {
+					var row = document.createElement('div');
+					row.className = 'rule-row';
+					var regs = r.mode === 'block_all'
+						? '仅允许临时放行'
+						: ((r.regions || []).slice(0, 3).join('、') + ((r.regions || []).length > 3 ? (' 等' + r.regions.length + '项') : ''));
+					var dotColor = r.enabled ? 'var(--colors-success)' : 'var(--colors-secondary)';
+					var modeTag = r.mode === 'block_all'
+						? '<span class="rule-mode-tag rule-mode-st">仅临时放行</span>'
+						: (r.mode === 'whitelist'
+							? '<span class="rule-mode-tag rule-mode-wl">白名单</span>'
+							: '<span class="rule-mode-tag rule-mode-bl">黑名单</span>');
+					var portStr = fmtProto(r.proto) + ' ' + r.ports;
+
+					function makeSwitch() {
+						var sw = document.createElement('button');
+						sw.type = 'button';
+						sw.className = 'switch' + (r.enabled ? ' on' : '');
+						sw.setAttribute('aria-label', r.enabled ? '停用规则' : '启用规则');
+						sw.onclick = function() {
+							api('toggle_rule', { id: r.id, enabled: !r.enabled }).then(function(res) {
+								toast(res.ok ? ('已' + (r.enabled ? '停用' : '启用') + '：' + r.name) : (res.error || '操作失败'), !res.ok);
+								loadDashboard();
+							});
+						};
+						return sw;
+					}
+
+					row.innerHTML =
+						'<div class="cell-name">' +
+							'<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+								'<span class="dot" style="background:' + dotColor + ';"></span>' +
+								'<span class="rule-name-text" style="' + (r.enabled ? '' : 'color:var(--colors-secondary);') + '" title="' + esc(r.name) + '">' + esc(r.name) + '</span>' +
+								modeTag +
+							'</div>' +
+							'<span class="m-sw-slot"></span>' +
+						'</div>' +
+						'<div class="cell-target">' +
+							'<span class="target-ip" title="' + esc(r.target_ips) + '">' + esc(r.target_ips) + '</span>' +
+							'<span class="target-port" title="' + esc(portStr) + '">' + esc(portStr) + '</span>' +
+						'</div>' +
+						'<div class="cell-region" title="' + esc(regs) + '">' + esc(regs || '-') + '</div>' +
+						'<div class="cell-stat">' + (r.packets || 0) + ' 包</div>' +
+						'<div class="cell-act"></div>' +
+						'<div class="mobile-meta">' +
+							'<span class="m-mono">' + esc(r.target_ips) + ' · ' + esc(portStr) + '</span>' +
+							'<span>' + esc(regs || '-') + '</span>' +
+							'<span>已拦截 ' + (r.packets || 0) + ' 包</span>' +
+						'</div>';
+
+					row.querySelector('.cell-act').appendChild(makeSwitch());
+					var mSlot = row.querySelector('.m-sw-slot');
+					mSlot.className = 'mobile-meta';
+					mSlot.style.paddingLeft = '0';
+					mSlot.appendChild(makeSwitch());
+					rlEl.appendChild(row);
+				});
+			}
+
+			// Render Recent Interception Records
+			var recEl = $('recList');
+			var recs = d.records || [];
+			$('recSummary').textContent = recs.length ? ('最近 ' + recs.length + ' 条') : '0 条记录';
+			$('recHead').classList.toggle('hidden', recs.length === 0);
+			recEl.innerHTML = '';
+			if (!recs.length) {
+				recEl.innerHTML =
+					'<div class="list-empty">' +
+						'<div class="empty-icon">' +
+							'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>' +
+						'</div>' +
+						'<div class="empty-title">暂无拦截记录</div>' +
+						'<div class="empty-desc">规则命中拦截后将自动记录来源 IP、归属地与目标端口</div>' +
+					'</div>';
+			} else {
+				recs.forEach(function(rec) {
+					var row = document.createElement('div');
+					row.className = 'rec-row';
+					var isAllow = rec.verdict === 'allow';
+					var vTag = isAllow
+						? '<span class="rule-mode-tag rule-mode-ok">放行</span>'
+						: '<span class="rule-mode-tag rule-mode-bl">拦截</span>';
+					function makeAllowBtn() {
+						if (isAllow) {
+							var sp = document.createElement('span');
+							sp.className = 'card-meta';
+							sp.textContent = '已放行';
+							return sp;
+						}
+						var b = document.createElement('button');
+						b.type = 'button';
+						b.className = 'btn-link-danger';
+						b.style.color = '#A5B4FC';
+						b.textContent = '放行';
+						b.onclick = function() {
+							api('temp_add', { ip: rec.src_ip, ttl: selectedTtl, remark: '拦截记录一键放行' }).then(function(r) {
+								toast(r.ok ? ('已放行 ' + rec.src_ip) : (r.error || '放行失败'), !r.ok);
+								loadDashboard();
+							});
+						};
+						return b;
+					}
+					row.innerHTML =
+						'<div class="r-desk cell-stat" style="text-align:left;">' + fmtTs(rec.ts) + '</div>' +
+						'<div class="r-desk cell-name">' + vTag + '<span class="rule-name-text" title="' + esc(rec.rule_name) + '">' + esc(rec.rule_name) + '</span></div>' +
+						'<div class="r-desk row-mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + esc(rec.src_ip) + '">' + esc(rec.src_ip) + '</div>' +
+						'<div class="r-desk cell-region" title="' + esc(rec.region) + '">' + esc(rec.region || '未知') + '</div>' +
+						'<div class="r-desk cell-stat">' + esc(rec.proto) + ' ' + esc(rec.dport) + '</div>' +
+						'<div class="r-desk cell-act"></div>' +
+						'<div class="r-mob-top" style="display:none;">' +
+							'<span style="display:inline-flex;align-items:center;gap:6px;">' + vTag + '<span class="row-mono">' + esc(rec.src_ip) + '</span></span>' +
+							'<span class="r-mob-btn"></span>' +
+						'</div>' +
+						'<div class="r-mob-sub" style="display:none;">' +
+							'<span>' + fmtTs(rec.ts) + '</span>' +
+							'<span>' + esc(rec.rule_name) + '</span>' +
+							'<span>' + esc(rec.region || '未知') + '</span>' +
+							'<span>' + esc(rec.proto) + ' ' + esc(rec.dport) + '</span>' +
+						'</div>';
+					row.querySelector('.r-desk.cell-act').appendChild(makeAllowBtn());
+					row.querySelector('.r-mob-btn').appendChild(makeAllowBtn());
+					recEl.appendChild(row);
+				});
+			}
+		});
+	}
+
+	function init() {
+		api('me').then(function(me) {
+			if (me.default_ttl) {
+				selectedTtl = me.default_ttl;
+				document.querySelectorAll('#ttlGroup .ttl-btn').forEach(function(el) {
+					el.classList.toggle('active', Number(el.dataset.ttl) === selectedTtl);
+				});
+			}
+			if (me.authenticated) loadDashboard();
+			else showLogin(me);
+		}).catch(function() {
+			toast('无法连接门户接口', true);
+		});
+	}
+
+	$('loginForm').onsubmit = function(ev) {
+		ev.preventDefault();
+		api('login', { user: $('uUser').value, pass: $('uPass').value }).then(function(r) {
+			if (r.ok) {
+				$('uPass').value = '';
+				toast('登录成功');
+				loadDashboard();
+			} else {
+				toast(r.error || '登录失败', true);
+			}
+		});
+	};
+
+	$('btnLogout').onclick = function() {
+		api('logout', {}).then(function() { toast('已退出登录'); init(); });
+	};
+
+	$('btnRefresh').onclick = function() { loadDashboard().then(function() { toast('状态已刷新'); }); };
+
+	$('ttlGroup').onclick = function(ev) {
+		if (!ev.target.classList.contains('ttl-btn')) return;
+		selectedTtl = Number(ev.target.dataset.ttl);
+		document.querySelectorAll('#ttlGroup .ttl-btn').forEach(function(el) {
+			el.classList.toggle('active', el === ev.target);
+		});
+	};
+
+	$('btnAllowSelf').onclick = function() {
+		api('allow_self', { ttl: selectedTtl, remark: $('selfRemark').value || '门户本机一键放行' }).then(function(r) {
+			toast(r.ok ? ('已临时放行 ' + r.entry.ip + '（' + fmtDur(selectedTtl) + '）') : (r.error || '放行失败'), !r.ok);
+			loadDashboard();
+		});
+	};
+
+	$('btnManualAdd').onclick = function() {
+		var ip = $('manualIp').value.trim();
+		if (!ip) { toast('请输入要放行的 IPv4 地址', true); return; }
+		api('temp_add', { ip: ip, ttl: Number($('manualTtl').value), remark: $('manualRemark').value || '门户手动添加' }).then(function(r) {
+			toast(r.ok ? ('已临时放行 ' + ip) : (r.error || '添加失败'), !r.ok);
+			if (r.ok) { $('manualIp').value = ''; $('manualRemark').value = ''; }
+			loadDashboard();
+		});
+	};
+
+	$('btnToggleGlobal').onclick = function() {
+		api('toggle_global', { enabled: !globalEnabled }).then(function(r) {
+			toast(r.ok ? (globalEnabled ? '已暂停全部拦截' : '已恢复拦截') : (r.error || '操作失败'), !r.ok);
+			loadDashboard();
+		});
+	};
+
+	$('btnTest').onclick = function() {
+		var ip = $('qIp').value.trim();
+		if (!ip) { toast('请输入源公网 IP', true); return; }
+		api('test_ip', { ip: ip, dst_ip: $('qDst').value.trim(), port: $('qPort').value.trim(), proto: 'tcp' }).then(function(r) {
+			var box = $('testOut');
+			box.classList.add('show');
+			if (!r.ok) { box.innerHTML = '<span style="color:var(--colors-error);">查询失败：' + esc(r.error || '') + '</span>'; return; }
+			var lk = r.lookup || {};
+			var badge = r.verdict === 'block'
+				? '<span class="badge badge-error"><span class="dot"></span>拦截</span>'
+				: '<span class="badge badge-success"><span class="dot"></span>放行</span>';
+			box.innerHTML =
+				'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">' +
+					badge +
+					'<span class="row-mono">' + esc(lk.ip) + '</span>' +
+					'<span style="color:var(--colors-secondary);font-size:0.8125rem;">' + esc(lk.region) + (lk.isp ? ' · ' + esc(lk.isp) : '') + '</span>' +
+				'</div>' +
+				'<div style="color:var(--colors-secondary);font-size:0.8125rem;">' + esc(r.reason) + '</div>';
+		});
+	};
+
+	init();
+})();
+</script>
+</body>
+</html>

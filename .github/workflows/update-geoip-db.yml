@@ -1,0 +1,87 @@
+name: Update Offline GeoIP Database
+
+on:
+  schedule:
+    # Run at 02:00 UTC on the 1st day of every month
+    - cron: "0 2 1 * *"
+  workflow_dispatch:
+    inputs:
+      v4_url:
+        description: "Custom IPv4 .xdb URL (leave empty for default ip2region)"
+        required: false
+        default: ""
+        type: string
+      v6_url:
+        description: "Custom IPv6 .xdb URL (leave empty for default ip2region)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  update-db:
+    name: Refresh Compact China IPv4/IPv6 Database
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download and compile latest ip2region v4+v6 .xdb
+        env:
+          CUSTOM_V4: ${{ inputs.v4_url }}
+          CUSTOM_V6: ${{ inputs.v6_url }}
+        run: |
+          set -euo pipefail
+          ARGS=(--download)
+          if [ -n "$CUSTOM_V4" ]; then
+            ARGS+=(--v4-url "$CUSTOM_V4")
+          fi
+          if [ -n "$CUSTOM_V6" ]; then
+            ARGS+=(--v6-url "$CUSTOM_V6")
+          fi
+          python3 scripts/build_db.py "${ARGS[@]}"
+
+      - name: Commit and push updated database if IP data changed
+        run: |
+          set -euo pipefail
+          if git diff --quiet \
+            luci-app-geoip-guard/usr/share/geoip-guard/cn_ip.dat \
+            luci-app-geoip-guard/usr/share/geoip-guard/cn_ip6.dat; then
+            echo "No changes in IPv4/IPv6 database records. Skipping commit."
+            echo "### GeoIP Database Check" >> "$GITHUB_STEP_SUMMARY"
+            echo "Upstream \`ip2region\` China IPv4/IPv6 records are already up to date. No commit created." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          META_INFO="$(python3 - <<'PY'
+          import json
+          m = json.load(open("luci-app-geoip-guard/usr/share/geoip-guard/regions.json", encoding="utf-8"))
+          print(f"{m['version']} ({m['province_count']} provinces, {m['city_count']} cities, v4:{m['count']}, v6:{m['count_v6']})")
+          PY
+          )"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add \
+            luci-app-geoip-guard/usr/share/geoip-guard/cn_ip.dat \
+            luci-app-geoip-guard/usr/share/geoip-guard/cn_ip6.dat \
+            luci-app-geoip-guard/usr/share/geoip-guard/regions.json
+          git commit -m "chore(db): update ip2region offline database ${META_INFO}"
+          git push
+
+          {
+            echo "### GeoIP Database Updated"
+            echo "Committed and pushed refreshed offline database: \`${META_INFO}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

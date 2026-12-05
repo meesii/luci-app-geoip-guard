@@ -1,0 +1,34 @@
+{
+	"luci-app-geoip-guard": {
+		"description": "Grant access to GeoIP Guard configuration and runtime RPC",
+		"read": {
+			"uci": [ "geoip_guard", "firewall" ],
+			"ubus": {
+				"luci.geoip_guard": [
+					"status",
+					"regions",
+					"lookup",
+					"test",
+					"temp_list",
+					"nft_dump",
+					"logs",
+					"records",
+					"update_status"
+				]
+			}
+		},
+		"write": {
+			"uci": [ "geoip_guard", "firewall" ],
+			"ubus": {
+				"luci.geoip_guard": [
+					"apply",
+					"temp_add",
+					"temp_del",
+					"update_db",
+					"clear_records",
+					"set_portal_auth"
+				]
+			}
+		}
+	}
+}

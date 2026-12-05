@@ -1,0 +1,21 @@
+# Raw upstream ip2region source files (large ~85MB; compiled compact DBs are tracked under luci-app-geoip-guard/usr/share/geoip-guard/)
+data/
+
+# Built package artifacts
+dist/
+release-dist/
+*.apk
+*.ipk
+*.tar.gz
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

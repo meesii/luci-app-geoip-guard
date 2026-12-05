@@ -1,0 +1,9 @@
+# Enforce LF line endings across Linux/OpenWrt scripts and source files
+* text=auto eol=lf
+
+# Keep binary databases and package archives untouched
+*.dat binary
+*.xdb binary
+*.apk binary
+*.ipk binary
+*.tar.gz binary
